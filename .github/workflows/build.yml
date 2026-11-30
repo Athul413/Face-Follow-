@@ -1,25 +1,69 @@
-name: Build APK
+
+name: Build FaceFollow APK
+
 on:
   push:
   workflow_dispatch:
+
 jobs:
   build:
     runs-on: ubuntu-latest
+
     steps:
-      - uses: actions/checkout@v4
-      - name: Unzip project
-        run: unzip -oq FaceFollow.zip
-      - uses: actions/setup-java@v4
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Java
+        uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 17
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-      - name: Build
-        working-directory: FaceFollow
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Extract FaceFollow ZIP
+        run: |
+          if [ ! -f FaceFollow.zip ]; then
+            echo "ERROR: FaceFollow.zip not found!"
+            ls -la
+            exit 1
+          fi
+
+          mkdir -p extracted
+          unzip -oq FaceFollow.zip -d extracted
+
+      - name: Locate Android project
+        id: project
+        run: |
+          echo "Searching for Android project..."
+          find extracted -type f \( \
+            -name settings.gradle -o \
+            -name settings.gradle.kts \
+          \)
+
+          PROJECT_FILE=$(find extracted -type f \( \
+            -name settings.gradle -o \
+            -name settings.gradle.kts \
+          \) | head -n 1)
+
+          if [ -z "$PROJECT_FILE" ]; then
+            echo "ERROR: Could not find settings.gradle"
+            find extracted -maxdepth 5 -type f | head -200
+            exit 1
+          fi
+
+          PROJECT_DIR=$(dirname "$PROJECT_FILE")
+          echo "dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+          echo "Found project at: $PROJECT_DIR"
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.project.outputs.dir }}
         run: gradle assembleDebug --stacktrace
-      - uses: actions/upload-artifact@v4
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
         with:
-          name: FaceFollow-debug-apk
-          path: FaceFollow/app/build/outputs/apk/debug/*.apk
+          name: FaceFollow-debug
+          path: extracted/**/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
